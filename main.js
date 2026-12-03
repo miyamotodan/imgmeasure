@@ -70,6 +70,8 @@ let valueLevelIndex = null; // indice di livello per pixel (solo vista 'levels')
 let valueScale = 1; // larghezza di valueCanvas / larghezza dell'immagine
 let valueDirty = true; // la cache va ricalcolata
 let valueRebuildTimer = null;
+let valueMarker = null; // {x, y} in coordinate immagine: punto letto in modalità Valore (non salvato)
+let valueFullCanvas = null; // canvas a piena risoluzione, creato al primo bisogno
 
 // Grid
 let gridEnabled = false;
@@ -201,6 +203,8 @@ function loadImage(event) {
 
     img.onload = function() {
         invalidateValueCanvas();
+        valueFullCanvas = null;
+        clearValueMarker();
         resizeCanvas();
         points = [];
         selectedSegment = null;
@@ -324,6 +328,68 @@ function scheduleValueRebuild() {
     valueRebuildTimer = setTimeout(drawCanvas, 100);
 }
 
+// === LETTURA DEL VALORE (modalità 'value') ===
+// Canvas a piena risoluzione creato al primo bisogno: il valore letto è quello del pixel originale
+function getValueFullCanvas() {
+    if (!valueFullCanvas) {
+        valueFullCanvas = document.createElement('canvas');
+        valueFullCanvas.width = img.width;
+        valueFullCanvas.height = img.height;
+        valueFullCanvas.getContext('2d', { willReadFrequently: true }).drawImage(img, 0, 0);
+    }
+    return valueFullCanvas;
+}
+
+function clearValueMarker() {
+    valueMarker = null;
+    const el = document.getElementById('value-reading');
+    if (el) el.textContent = '';
+}
+
+// x, y in coordinate immagine. Restituisce true se il punto è dentro l'immagine.
+function readValueAt(x, y) {
+    if (!img.complete || !img.width || x < 0 || y < 0 || x >= img.width || y >= img.height) {
+        clearValueMarker();
+        return false;
+    }
+    const full = getValueFullCanvas();
+    const px = Math.floor(x), py = Math.floor(y);
+    const data = full.getContext('2d', { willReadFrequently: true }).getImageData(px, py, 1, 1).data;
+    const value = ValueStudy.valueAt(data, 1, 1, 0, 0);
+    let text = `Valore: ${Math.round(value * 100)}%`;
+
+    // Il livello è quello del pixel mostrato nella vista Livelli (sfocatura e auto-contrasto inclusi)
+    if (valueView === 'levels' && ensureValueCanvas() && valueLevelIndex) {
+        const lx = Math.min(valueCanvas.width - 1, Math.floor(x * valueScale));
+        const ly = Math.min(valueCanvas.height - 1, Math.floor(y * valueScale));
+        text += ` · livello ${valueLevelIndex[ly * valueCanvas.width + lx] + 1}/${valueLevels}`;
+    }
+
+    valueMarker = { x, y };
+    const el = document.getElementById('value-reading');
+    if (el) el.textContent = text;
+    return true;
+}
+
+function drawValueMarker() {
+    if (!valueMarker) return;
+    const cx = valueMarker.x * scaleFactor + imgX;
+    const cy = valueMarker.y * scaleFactor + imgY;
+    const r = 7 / zoomFactor;
+    ctx.save();
+    ctx.lineWidth = 3 / zoomFactor;
+    ctx.strokeStyle = '#000';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 1.5 / zoomFactor;
+    ctx.strokeStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+}
+
 // La soglia ha senso solo con 2 livelli (notan) nella vista Livelli
 function syncValueThresholdVisibility() {
     document.getElementById('value-threshold-wrap')?.classList.toggle('d-none', !(valueView === 'levels' && valueLevels === 2));
@@ -401,6 +467,9 @@ function drawCanvas() {
             drawSnapIndicator(snapPreviewPoint);
         }
     }
+
+    // Marcatore della modalità Valore (dentro il contesto ruotato, sopra i segmenti)
+    drawValueMarker();
 
     ctx.restore();
     updateZoomLevel();
@@ -918,6 +987,13 @@ function handlePointCreation(clientX, clientY) {
     const coords = getCanvasCoordinates(clientX, clientY);
     showTouchFeedback(clientX, clientY);
 
+    // MODALITÀ VALORE: legge la luminosità del punto, non crea segmenti
+    if (drawingMode === 'value') {
+        readValueAt(coords.x, coords.y);
+        drawCanvas();
+        return true;
+    }
+
     // MODALITÀ SELECT: solo selezione, nessun disegno
     if (drawingMode === 'select') {
         addDebugLog('SELECT_MODE', 'tentativo selezione segmento');
@@ -1099,6 +1175,12 @@ function handleMouseMove(event) {
             canvas.style.cursor = 'grab';
         } else {
             canvas.style.cursor = 'crosshair';
+        }
+    } else if (drawingMode === 'value') {
+        // Modalità Valore: nessun snap agli endpoint
+        if (snapPreviewPoint) {
+            snapPreviewPoint = null;
+            scheduleRedraw();
         }
     } else {
         // Anche senza disegno in corso, mostra snap indicator
@@ -2455,10 +2537,29 @@ document.addEventListener("DOMContentLoaded", function() {
     const modeContinuousBtn = document.getElementById('mode-continuous');
     const modeRectangleBtn = document.getElementById('mode-rectangle');
     const modeCircleBtn = document.getElementById('mode-circle');
+    const modeValueBtn = document.getElementById('mode-value');
+
+    if (modeValueBtn) {
+        modeValueBtn.addEventListener('click', () => {
+            drawingMode = 'value';
+            [modeSelectBtn, modeSegmentBtn, modeContinuousBtn, modeRectangleBtn, modeCircleBtn].forEach(b => b?.classList.remove('active'));
+            modeValueBtn.classList.add('active');
+            points = [];
+            previewPoint = null;
+            snapPreviewPoint = null;
+            isDraggingPoint = false;
+            draggedSegment = null;
+            draggedPointType = null;
+            drawCanvas();
+            showToast('Modalità Valore attivata - tocca un punto per leggere il valore', 'info');
+        });
+    }
 
     if (modeSelectBtn) {
         modeSelectBtn.addEventListener('click', () => {
             drawingMode = 'select';
+            clearValueMarker();
+            modeValueBtn?.classList.remove('active');
             modeSelectBtn.classList.add('active');
             modeSegmentBtn?.classList.remove('active');
             modeContinuousBtn?.classList.remove('active');
@@ -2479,6 +2580,8 @@ document.addEventListener("DOMContentLoaded", function() {
     if (modeSegmentBtn) {
         modeSegmentBtn.addEventListener('click', () => {
             drawingMode = 'segment';
+            clearValueMarker();
+            modeValueBtn?.classList.remove('active');
             modeSelectBtn?.classList.remove('active');
             modeSegmentBtn.classList.add('active');
             modeContinuousBtn?.classList.remove('active');
@@ -2499,6 +2602,8 @@ document.addEventListener("DOMContentLoaded", function() {
     if (modeContinuousBtn) {
         modeContinuousBtn.addEventListener('click', () => {
             drawingMode = 'continuous';
+            clearValueMarker();
+            modeValueBtn?.classList.remove('active');
             modeSelectBtn?.classList.remove('active');
             modeSegmentBtn?.classList.remove('active');
             modeContinuousBtn.classList.add('active');
@@ -2519,6 +2624,8 @@ document.addEventListener("DOMContentLoaded", function() {
     if (modeRectangleBtn) {
         modeRectangleBtn.addEventListener('click', () => {
             drawingMode = 'rectangle';
+            clearValueMarker();
+            modeValueBtn?.classList.remove('active');
             modeSelectBtn?.classList.remove('active');
             modeSegmentBtn?.classList.remove('active');
             modeContinuousBtn?.classList.remove('active');
@@ -2539,6 +2646,8 @@ document.addEventListener("DOMContentLoaded", function() {
     if (modeCircleBtn) {
         modeCircleBtn.addEventListener('click', () => {
             drawingMode = 'circle';
+            clearValueMarker();
+            modeValueBtn?.classList.remove('active');
             modeSelectBtn?.classList.remove('active');
             modeSegmentBtn?.classList.remove('active');
             modeContinuousBtn?.classList.remove('active');
@@ -2682,6 +2791,7 @@ document.addEventListener("DOMContentLoaded", function() {
     // Listener per tasto ESC - annulla disegno corrente
     document.addEventListener('keydown', (event) => {
         if (event.key === 'Escape' || event.key === 'Esc') {
+            if (drawingMode === 'value' && valueMarker) { clearValueMarker(); drawCanvas(); }
             cancelCurrentDrawing();
         } else if ((event.ctrlKey || event.metaKey) && event.key === 'z' && !event.shiftKey) {
             event.preventDefault();
