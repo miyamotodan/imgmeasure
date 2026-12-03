@@ -12,6 +12,8 @@ This is "imgmeasure" - a client-side image measurement application built with va
 - `index.html` - Primary application interface with Bootstrap-based layout
 - `main.js` - Main application logic (image handling, measurement, interaction)
 - `main.css` - Application-specific styles with CSS variables for theming
+- `value-study.js` - Pure pixel functions for the value study (luminance, blur, auto-contrast, levels); no DOM access, exposed as `window.ValueStudy` and via `module.exports` for tests
+- `tests/value-study.test.js` - Unit tests for `value-study.js` (Node built-in test runner)
 - `bootstrap.min.css` / `bootstrap.bundle.min.js` - Bootstrap 5 framework files
 
 ### Key Components
@@ -56,6 +58,11 @@ This is "imgmeasure" - a client-side image measurement application built with va
 - `previewPoint` - Current mouse/touch position for preview rendering
 - `currentTheme` - Active theme ('light', 'dark', 'contrast')
 - `segmentCounter` - Auto-incrementing ID counter for segments
+- `valueView` - Value study view ('original', 'gray', 'levels'); `valueLastView` - last study view chosen (used by the toolbar toggle)
+- `valueLevels` (2-7), `valueThreshold` (notan threshold, 2 levels only), `valueBlurPct` (% of diagonal), `valueAutoContrast` - value study parameters, not persisted
+- `valueCanvas` / `valueLevelIndex` / `valueScale` / `valueDirty` - cached filtered image (long side max 1600px), per-pixel level index, scale vs original, rebuild flag
+- `valueMarker` - Point read in 'value' mode (image coordinates); never saved, not part of undo/redo
+- `valueFullCanvas` - Full-resolution copy of the image, created lazily when reading a value
 
 **Touch and Mouse Interaction**:
 - `touches[]` - Array of active touch points
@@ -67,7 +74,7 @@ This is "imgmeasure" - a client-side image measurement application built with va
 ## Development Workflow
 
 **Running the Application**:
-Since this is a pure client-side application, simply open `index.html` in a web browser. No build process or server required.
+Since this is a pure client-side application, simply open `index.html` in a web browser. No build process or server required. Unit tests for the pure value-study functions: `node --test tests/` (Node 20+, no dependencies).
 
 **Core Functionality Flow**:
 1. User uploads image → `loadImage()` resizes canvas and resets state
@@ -210,6 +217,12 @@ imageX = (logicalX - imgX) / scaleFactor
 - ✅ Delete all with confirmation
 - ✅ Upload button in toolbar
 
+### Value Study
+- ✅ Original / Grays / Levels view (2-7 levels, notan threshold with 2 levels)
+- ✅ Blur ("squint") and optional auto-contrast
+- ✅ View only: same rectangle as the original, segments and grid stay aligned
+- ✅ Value mode: tap a point to read its brightness (0-100%) and level
+
 ## Function Reference
 
 ### Core Drawing Functions (`main.js`)
@@ -266,3 +279,14 @@ imageX = (logicalX - imgX) / scaleFactor
 - `showToast(message, type)` - Displays Bootstrap toast notification
 - `showConfirmModal(message, onConfirm)` - Displays confirmation modal
 - `showTouchFeedback(x, y)` - Animates touch indicator circle
+
+### Value Study (`main.js`)
+- `ensureValueCanvas()` - Rebuilds the cached filtered canvas if dirty; returns true when ready to draw
+- `invalidateValueCanvas()` / `scheduleValueRebuild()` - Mark cache dirty / debounced (100ms) redraw for sliders
+- `setValueView(view)` - Switches view, syncs radios, toolbar button and threshold visibility
+- `readValueAt(x, y)` - Reads the original pixel brightness at image coordinates (value mode); false if outside
+- `clearValueMarker()` / `drawValueMarker()` - Remove / draw the marker of the last read point
+
+### Value Study (`value-study.js`, `ValueStudy`)
+- `pixelLuminance`, `computeLuminance`, `fitSize`, `blurRadiusPx`, `boxBlur`, `autoContrast`, `quantizeLevel`, `levelToGray`, `valueAt`
+- `processValueImage(rgba, w, h, opts)` - Luminance → blur → auto-contrast → grays or levels; returns `{ rgba, levelIndex }`
