@@ -71,7 +71,7 @@ let valueScale = 1; // larghezza di valueCanvas / larghezza dell'immagine
 let valueDirty = true; // la cache va ricalcolata
 let valueRebuildTimer = null;
 let valueMarker = null; // {x, y} in coordinate immagine: punto letto in modalità Valore (non salvato)
-let valueFullCanvas = null; // canvas a piena risoluzione, creato al primo bisogno
+let valuePixelCtx = null; // contesto di un canvas 1x1 per leggere un pixel dell'originale
 
 // Grid
 let gridEnabled = false;
@@ -203,7 +203,6 @@ function loadImage(event) {
 
     img.onload = function() {
         invalidateValueCanvas();
-        valueFullCanvas = null;
         clearValueMarker();
         resizeCanvas();
         points = [];
@@ -329,15 +328,19 @@ function scheduleValueRebuild() {
 }
 
 // === LETTURA DEL VALORE (modalità 'value') ===
-// Canvas a piena risoluzione creato al primo bisogno: il valore letto è quello del pixel originale
-function getValueFullCanvas() {
-    if (!valueFullCanvas) {
-        valueFullCanvas = document.createElement('canvas');
-        valueFullCanvas.width = img.width;
-        valueFullCanvas.height = img.height;
-        valueFullCanvas.getContext('2d', { willReadFrequently: true }).drawImage(img, 0, 0);
+// Legge un solo pixel dell'originale con un canvas 1x1: evita un canvas grande quanto la foto
+// (iOS Safari limita i canvas a ~16 MP e oltre il limite restituirebbe pixel trasparenti)
+function readOriginalPixel(px, py) {
+    if (!valuePixelCtx) {
+        const c = document.createElement('canvas');
+        c.width = 1;
+        c.height = 1;
+        valuePixelCtx = c.getContext('2d', { willReadFrequently: true });
+        valuePixelCtx.imageSmoothingEnabled = false;
     }
-    return valueFullCanvas;
+    valuePixelCtx.clearRect(0, 0, 1, 1);
+    valuePixelCtx.drawImage(img, px, py, 1, 1, 0, 0, 1, 1);
+    return valuePixelCtx.getImageData(0, 0, 1, 1).data;
 }
 
 function clearValueMarker() {
@@ -352,9 +355,7 @@ function readValueAt(x, y) {
         clearValueMarker();
         return false;
     }
-    const full = getValueFullCanvas();
-    const px = Math.floor(x), py = Math.floor(y);
-    const data = full.getContext('2d', { willReadFrequently: true }).getImageData(px, py, 1, 1).data;
+    const data = readOriginalPixel(Math.floor(x), Math.floor(y));
     const value = ValueStudy.valueAt(data, 1, 1, 0, 0);
     let text = `Valore: ${Math.round(value * 100)}%`;
 

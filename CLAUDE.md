@@ -62,7 +62,7 @@ This is "imgmeasure" - a client-side image measurement application built with va
 - `valueLevels` (2-7), `valueThreshold` (notan threshold, 2 levels only), `valueBlurPct` (% of diagonal), `valueAutoContrast` - value study parameters, not persisted
 - `valueCanvas` / `valueLevelIndex` / `valueScale` / `valueDirty` - cached filtered image (long side max 1600px), per-pixel level index, scale vs original, rebuild flag
 - `valueMarker` - Point read in 'value' mode (image coordinates); never saved, not part of undo/redo
-- `valueFullCanvas` - Full-resolution copy of the image, created lazily when reading a value
+- `valuePixelCtx` - Context of a 1x1 canvas used to read a single original pixel (no full-size canvas: iOS Safari limits canvases to ~16 MP)
 
 **Touch and Mouse Interaction**:
 - `touches[]` - Array of active touch points
