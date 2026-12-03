@@ -76,6 +76,9 @@
                         <button class="btn btn-outline-light active" id="toggle-preview" title="Mostra/Nascondi Anteprima">
                             <i class="fas fa-eye"></i>
                         </button>
+                        <button class="btn btn-outline-light" id="toggle-values" title="Vista valori (grigi / livelli)">
+                            <i class="fas fa-adjust"></i>
+                        </button>
                     </div>
                 </div>
 
@@ -266,6 +269,43 @@
                     <div class="d-flex gap-2 align-items-center">
                         <label class="form-label small mb-0">Colore griglia</label>
                         <input type="color" id="grid-color" class="form-control form-control-color form-control-sm" value="#ffffff" style="width: 40px; height: 28px;">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Studio dei valori -->
+            <div class="card mb-3">
+                <div class="card-header">
+                    <h6 class="card-title mb-0">
+                        <i class="fas fa-adjust"></i> Studio dei Valori
+                    </h6>
+                </div>
+                <div class="card-body">
+                    <div class="btn-group btn-group-sm w-100 mb-3" role="group" aria-label="Vista valori">
+                        <input type="radio" class="btn-check" name="value-view" id="value-view-original" autocomplete="off" checked>
+                        <label class="btn btn-outline-secondary" for="value-view-original">Originale</label>
+                        <input type="radio" class="btn-check" name="value-view" id="value-view-gray" autocomplete="off">
+                        <label class="btn btn-outline-secondary" for="value-view-gray">Grigi</label>
+                        <input type="radio" class="btn-check" name="value-view" id="value-view-levels" autocomplete="off">
+                        <label class="btn btn-outline-secondary" for="value-view-levels">Livelli</label>
+                    </div>
+                    <label class="form-label small d-flex justify-content-between mb-0" for="value-levels">
+                        <span>Livelli</span><span id="value-levels-label">4</span>
+                    </label>
+                    <input type="range" id="value-levels" class="form-range mb-2" min="2" max="7" step="1" value="4">
+                    <div id="value-threshold-wrap" class="d-none">
+                        <label class="form-label small d-flex justify-content-between mb-0" for="value-threshold">
+                            <span>Soglia</span><span id="value-threshold-label">50%</span>
+                        </label>
+                        <input type="range" id="value-threshold" class="form-range mb-2" min="5" max="95" step="1" value="50">
+                    </div>
+                    <label class="form-label small d-flex justify-content-between mb-0" for="value-blur">
+                        <span>Sfocatura (strizza gli occhi)</span><span id="value-blur-label">0%</span>
+                    </label>
+                    <input type="range" id="value-blur" class="form-range mb-2" min="0" max="5" step="0.1" value="0">
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" id="value-autocontrast" role="switch">
+                        <label class="form-check-label small" for="value-autocontrast">Auto-contrasto</label>
                     </div>
                 </div>
             </div>
@@ -826,6 +866,7 @@
     </div>
 
     <script src="bootstrap.bundle.min.js"></script>
+    <script src="value-study.js"></script>
     <script src="main.js"></script>
 
 </body>

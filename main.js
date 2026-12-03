@@ -58,6 +58,19 @@ let dpr = window.devicePixelRatio || 1;
 // Rotazione immagine
 let imageRotation = 0; // gradi 0-360
 
+// Studio dei valori (vista filtrata dell'immagine, solo visiva)
+let valueView = 'original'; // 'original' | 'gray' | 'levels'
+let valueLastView = 'gray'; // ultima vista di studio scelta (per il toggle in barra)
+let valueLevels = 4; // 2-7
+let valueThreshold = 0.5; // soglia del notan (solo con 2 livelli)
+let valueBlurPct = 0; // sfocatura in % della diagonale (0-5)
+let valueAutoContrast = false;
+let valueCanvas = null; // canvas nascosto con il risultato in cache
+let valueLevelIndex = null; // indice di livello per pixel (solo vista 'levels')
+let valueScale = 1; // larghezza di valueCanvas / larghezza dell'immagine
+let valueDirty = true; // la cache va ricalcolata
+let valueRebuildTimer = null;
+
 // Grid
 let gridEnabled = false;
 let gridType = 'thirds';
@@ -187,6 +200,7 @@ function loadImage(event) {
     img.src = URL.createObjectURL(file);
 
     img.onload = function() {
+        invalidateValueCanvas();
         resizeCanvas();
         points = [];
         selectedSegment = null;
@@ -269,6 +283,63 @@ function resizeCanvas() {
     }
 }
 
+// === STUDIO DEI VALORI ===
+function invalidateValueCanvas() {
+    valueDirty = true;
+}
+
+// Ricostruisce (solo se serve) il canvas filtrato. Restituisce true se è pronto da disegnare.
+function ensureValueCanvas() {
+    if (valueView === 'original' || !img.complete || !img.width || !img.height) return false;
+    if (!valueDirty && valueCanvas) return true;
+
+    const size = ValueStudy.fitSize(img.width, img.height);
+    const work = document.createElement('canvas');
+    work.width = size.width;
+    work.height = size.height;
+    const wctx = work.getContext('2d', { willReadFrequently: true });
+    wctx.drawImage(img, 0, 0, size.width, size.height);
+    const source = wctx.getImageData(0, 0, size.width, size.height);
+
+    const result = ValueStudy.processValueImage(source.data, size.width, size.height, {
+        mode: valueView,
+        levels: valueLevels,
+        threshold: valueThreshold,
+        blurPercent: valueBlurPct,
+        autoContrast: valueAutoContrast
+    });
+    wctx.putImageData(new ImageData(result.rgba, size.width, size.height), 0, 0);
+
+    valueCanvas = work;
+    valueLevelIndex = result.levelIndex;
+    valueScale = size.width / img.width;
+    valueDirty = false;
+    return true;
+}
+
+// Ricalcolo con debounce (100 ms) per i cursori
+function scheduleValueRebuild() {
+    invalidateValueCanvas();
+    clearTimeout(valueRebuildTimer);
+    valueRebuildTimer = setTimeout(drawCanvas, 100);
+}
+
+// La soglia ha senso solo con 2 livelli (notan) nella vista Livelli
+function syncValueThresholdVisibility() {
+    document.getElementById('value-threshold-wrap')?.classList.toggle('d-none', !(valueView === 'levels' && valueLevels === 2));
+}
+
+function setValueView(view) {
+    valueView = view;
+    if (view !== 'original') valueLastView = view;
+    const radio = document.getElementById('value-view-' + view);
+    if (radio) radio.checked = true;
+    document.getElementById('toggle-values')?.classList.toggle('active', view !== 'original');
+    syncValueThresholdVisibility();
+    invalidateValueCanvas();
+    drawCanvas();
+}
+
 function drawCanvas() {
     if (!img.complete) return;
 
@@ -287,7 +358,9 @@ function drawCanvas() {
 
     // Disegna l'immagine (ruota con il contesto)
     if (img.width && img.height) {
-        ctx.drawImage(img, imgX, imgY, img.width * scaleFactor, img.height * scaleFactor);
+        // Vista valori: stesso rettangolo dell'originale, così segmenti e griglia restano allineati
+        const source = ensureValueCanvas() ? valueCanvas : img;
+        ctx.drawImage(source, imgX, imgY, img.width * scaleFactor, img.height * scaleFactor);
     }
 
     // Griglia: sopra l'immagine, sotto i segmenti, fissa (senza rotazione)
@@ -2775,6 +2848,34 @@ document.addEventListener("DOMContentLoaded", function() {
             applyRotation(isNaN(v) ? 0 : v);
         });
     }
+
+    // Studio dei valori: controlli
+    ['original', 'gray', 'levels'].forEach(view => {
+        document.getElementById('value-view-' + view)?.addEventListener('change', () => setValueView(view));
+    });
+    document.getElementById('toggle-values')?.addEventListener('click', () => {
+        setValueView(valueView === 'original' ? valueLastView : 'original');
+    });
+    document.getElementById('value-levels')?.addEventListener('input', e => {
+        valueLevels = parseInt(e.target.value);
+        document.getElementById('value-levels-label').textContent = valueLevels;
+        syncValueThresholdVisibility();
+        scheduleValueRebuild();
+    });
+    document.getElementById('value-threshold')?.addEventListener('input', e => {
+        valueThreshold = parseInt(e.target.value) / 100;
+        document.getElementById('value-threshold-label').textContent = e.target.value + '%';
+        scheduleValueRebuild();
+    });
+    document.getElementById('value-blur')?.addEventListener('input', e => {
+        valueBlurPct = parseFloat(e.target.value);
+        document.getElementById('value-blur-label').textContent = valueBlurPct.toFixed(1) + '%';
+        scheduleValueRebuild();
+    });
+    document.getElementById('value-autocontrast')?.addEventListener('change', e => {
+        valueAutoContrast = e.target.checked;
+        scheduleValueRebuild();
+    });
 
     const rotationResetBtn = document.getElementById('rotation-reset');
     if (rotationResetBtn) {
